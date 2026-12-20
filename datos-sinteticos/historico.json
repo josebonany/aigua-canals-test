@@ -63,6 +63,21 @@
         "valor_original": "11"
       },
       "tipo": "nueva_medicion"
+    },
+    {
+      "detectado_utc": "2026-12-20T20:18:59.341771+00:00",
+      "medicion": {
+        "codigo": "TEST-001",
+        "datos_sinteticos": true,
+        "estado": "disponible",
+        "fecha": "2000-01-02",
+        "laboratorio": "LABORATORIO FICTICIO",
+        "parametro": "Parametro ficticio A",
+        "unidad": "unidad ficticia",
+        "valor_numerico": "12",
+        "valor_original": "12"
+      },
+      "tipo": "revision_observada"
     }
   ],
   "version": 1
