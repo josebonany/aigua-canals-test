@@ -6,11 +6,11 @@
   "mediciones": [
     {
       "codigo": "TEST-001",
-      "fecha_muestra": "2000-01-01",
+      "fecha_muestra": "2000-01-10",
       "laboratorio": "LABORATORIO_FICTICIO",
       "parametro": "Parametro ficticio TEST-001",
       "unidad": "UNIDAD_FICTICIA",
-      "valor": "10"
+      "valor": "11"
     },
     {
       "codigo": "TEST-002",

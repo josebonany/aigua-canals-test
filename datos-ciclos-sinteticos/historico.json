@@ -41,6 +41,19 @@
         "valor": "30"
       },
       "tipo": "nueva_medicion"
+    },
+    {
+      "ciclo": "2000-01-11",
+      "detectado_utc": "2026-12-20T22:26:52.854115+00:00",
+      "medicion": {
+        "codigo": "TEST-001",
+        "fecha_muestra": "2000-01-10",
+        "laboratorio": "LABORATORIO_FICTICIO",
+        "parametro": "Parametro ficticio TEST-001",
+        "unidad": "UNIDAD_FICTICIA",
+        "valor": "11"
+      },
+      "tipo": "nueva_medicion"
     }
   ],
   "fuente": "SIMULACION",
