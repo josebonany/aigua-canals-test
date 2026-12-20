@@ -1,0 +1,42 @@
+{
+  "aviso": "DATOS FICTICIOS. NO REPRESENTAN LA CALIDAD REAL DEL AGUA.",
+  "datos_sinteticos": true,
+  "entorno": "experimental",
+  "fuente": "SIMULACION",
+  "parametros": [
+    {
+      "codigo": "TEST-001",
+      "datos_sinteticos": true,
+      "estado": "disponible",
+      "fecha": "2000-01-01",
+      "laboratorio": "LABORATORIO FICTICIO",
+      "parametro": "Parametro ficticio A",
+      "unidad": "unidad ficticia",
+      "valor_numerico": "10",
+      "valor_original": "10"
+    },
+    {
+      "codigo": "TEST-002",
+      "datos_sinteticos": true,
+      "estado": "disponible",
+      "fecha": "2000-01-01",
+      "laboratorio": "LABORATORIO FICTICIO",
+      "parametro": "Parametro ficticio B",
+      "unidad": "unidad ficticia",
+      "valor_numerico": "20",
+      "valor_original": "20"
+    },
+    {
+      "codigo": "TEST-003",
+      "datos_sinteticos": true,
+      "estado": "disponible",
+      "fecha": "2000-01-01",
+      "laboratorio": "LABORATORIO FICTICIO",
+      "parametro": "Parametro ficticio C",
+      "unidad": "unidad ficticia",
+      "valor_numerico": "30",
+      "valor_original": "30"
+    }
+  ],
+  "version": 1
+}
