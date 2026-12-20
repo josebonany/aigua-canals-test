@@ -1,0 +1,623 @@
+
+name: Prueba de ciclos programados
+
+on:
+  workflow_dispatch:
+    inputs:
+      prueba:
+        description: Seleccionar prueba experimental
+        required: true
+        type: choice
+        options:
+          - P01
+          - P02
+          - P03
+          - P04
+          - P05
+          - P06
+          - P07
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ciclos-sinteticos
+  cancel-in-progress: false
+
+jobs:
+  prueba-ciclo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Obtener repositorio
+        uses: actions/checkout@v5
+        with:
+          ref: main
+
+      - name: Ejecutar ciclo sintetico
+        env:
+          PRUEBA: ${{ inputs.prueba }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import copy
+          import hashlib
+          import json
+          import os
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          prueba = os.environ["PRUEBA"]
+
+          carpeta = Path("datos-ciclos-sinteticos")
+          ruta_actual = carpeta / "actual.json"
+          ruta_historico = carpeta / "historico.json"
+          ruta_estado = carpeta / "estado.json"
+
+          ahora = datetime.now(timezone.utc).isoformat()
+
+          metadatos = {
+              "version": 1,
+              "entorno": "experimental",
+              "datos_sinteticos": True,
+              "fuente": "SIMULACION",
+              "aviso": (
+                  "DATOS FICTICIOS. NO REPRESENTAN "
+                  "LA CALIDAD REAL DEL AGUA."
+              )
+          }
+
+          pruebas = {
+              "P01": {
+                  "ciclo": "2000-01-04",
+                  "anterior": None,
+                  "operacion": "inicializacion"
+              },
+              "P02": {
+                  "ciclo": "2000-01-07",
+                  "anterior": "P01",
+                  "operacion": "sin_cambios"
+              },
+              "P03": {
+                  "ciclo": "2000-01-11",
+                  "anterior": "P02",
+                  "operacion": "nueva_medicion"
+              },
+              "P04": {
+                  "ciclo": "2000-01-14",
+                  "anterior": "P03",
+                  "operacion": "error_simulado"
+              },
+              "P05": {
+                  "ciclo": "2000-01-18",
+                  "anterior": "P04",
+                  "operacion": "recuperacion"
+              },
+              "P06": {
+                  "ciclo": "2000-01-18",
+                  "anterior": "P05",
+                  "operacion": "duplicado"
+              },
+              "P07": {
+                  "ciclo": "2000-01-11",
+                  "anterior": "P05",
+                  "operacion": "obsoleto"
+              }
+          }
+
+          configuracion = pruebas[prueba]
+          ciclo = configuracion["ciclo"]
+          operacion = configuracion["operacion"]
+
+          def exigir(condicion, mensaje):
+              if not condicion:
+                  raise ValueError(mensaje)
+
+          def leer(ruta):
+              if not ruta.exists():
+                  return None
+              return json.loads(
+                  ruta.read_text(encoding="utf-8")
+              )
+
+          def serializar(objeto):
+              return (
+                  json.dumps(
+                      objeto,
+                      ensure_ascii=False,
+                      sort_keys=True,
+                      indent=2
+                  ) + "\n"
+              ).encode("utf-8")
+
+          def hash_objeto(objeto):
+              contenido = json.dumps(
+                  objeto,
+                  ensure_ascii=False,
+                  sort_keys=True,
+                  separators=(",", ":")
+              ).encode("utf-8")
+              return hashlib.sha256(contenido).hexdigest()
+
+          def hash_archivo(ruta):
+              if not ruta.exists():
+                  return None
+              return hashlib.sha256(
+                  ruta.read_bytes()
+              ).hexdigest()
+
+          def guardar(ruta, objeto):
+              contenido = serializar(objeto)
+
+              if ruta.exists():
+                  if ruta.read_bytes() == contenido:
+                      return False
+
+              temporal = ruta.with_suffix(".json.tmp")
+              temporal.write_bytes(contenido)
+
+              exigir(
+                  json.loads(
+                      temporal.read_text(encoding="utf-8")
+                  ) == objeto,
+                  "Error de verificacion JSON"
+              )
+
+              temporal.replace(ruta)
+              return True
+
+          def verificar_metadatos(objeto):
+              for clave, valor in metadatos.items():
+                  exigir(
+                      objeto.get(clave) == valor,
+                      "Metadato incorrecto: " + clave
+                  )
+
+          def medicion(codigo, fecha, valor):
+              return {
+                  "codigo": codigo,
+                  "parametro": "Parametro ficticio " + codigo,
+                  "fecha_muestra": fecha,
+                  "valor": str(valor),
+                  "unidad": "UNIDAD_FICTICIA",
+                  "laboratorio": "LABORATORIO_FICTICIO"
+              }
+
+          def clave_medicion(m):
+              return (
+                  m["codigo"],
+                  m["fecha_muestra"]
+              )
+
+          def verificar_coherencia(actual, historico, estado):
+              for objeto in (actual, historico, estado):
+                  verificar_metadatos(objeto)
+
+              exigir(
+                  estado["sha256_actual"] ==
+                  hash_objeto(actual),
+                  "Hash actual incorrecto"
+              )
+
+              exigir(
+                  estado["sha256_historico"] ==
+                  hash_objeto(historico),
+                  "Hash historico incorrecto"
+              )
+
+              registros = {}
+
+              for evento in historico["eventos"]:
+                  m = evento["medicion"]
+                  registros[clave_medicion(m)] = m
+
+              codigos = set()
+
+              for m in actual["mediciones"]:
+                  exigir(
+                      m["codigo"] not in codigos,
+                      "Codigo actual duplicado"
+                  )
+                  codigos.add(m["codigo"])
+
+                  exigir(
+                      registros.get(clave_medicion(m)) == m,
+                      "Medicion actual ausente del historico"
+                  )
+
+              exigir(
+                  estado["total_eventos"] ==
+                  len(historico["eventos"]),
+                  "Total historico incorrecto"
+              )
+
+          rutas = [
+              ruta_actual,
+              ruta_historico,
+              ruta_estado
+          ]
+
+          hashes_antes = {
+              str(r): hash_archivo(r)
+              for r in rutas
+          }
+
+          actual_anterior = leer(ruta_actual)
+          historico_anterior = leer(ruta_historico)
+          estado_anterior = leer(ruta_estado)
+
+          existentes = sum(r.exists() for r in rutas)
+
+          exigir(
+              existentes in (0, 3),
+              "Persistencia incompleta"
+          )
+
+          if existentes == 3:
+              verificar_coherencia(
+                  actual_anterior,
+                  historico_anterior,
+                  estado_anterior
+              )
+
+          ultima_prueba = (
+              estado_anterior["ultima_prueba"]
+              if estado_anterior else None
+          )
+
+          ultimo_confirmado = (
+              estado_anterior["ciclo_confirmado"]
+              if estado_anterior else None
+          )
+
+          print("=== PRUEBA DE CICLOS SINTETICOS ===")
+          print("UTC:", ahora)
+          print("PRUEBA:", prueba)
+          print("CICLO SOLICITADO:", ciclo)
+          print("OPERACION:", operacion)
+          print("ULTIMA PRUEBA:", ultima_prueba)
+          print("ULTIMO CICLO CONFIRMADO:", ultimo_confirmado)
+          print("CONSULTAS REALES SINAC: 0")
+
+          # Proteccion previa a cualquier trabajo.
+
+          if ultimo_confirmado and ciclo <= ultimo_confirmado:
+
+              motivo = (
+                  "DUPLICADO"
+                  if ciclo == ultimo_confirmado
+                  else "OBSOLETO"
+              )
+
+              esperado = {
+                  "P06": "DUPLICADO",
+                  "P07": "OBSOLETO"
+              }.get(prueba)
+
+              exigir(
+                  motivo == esperado,
+                  "Ciclo rechazado fuera de la prueba prevista"
+              )
+
+              exigir(
+                  ultima_prueba == configuracion["anterior"],
+                  "Orden de pruebas incorrecto"
+              )
+
+              hashes_despues = {
+                  str(r): hash_archivo(r)
+                  for r in rutas
+              }
+
+              exigir(
+                  hashes_antes == hashes_despues,
+                  "Un ciclo rechazado modifico archivos"
+              )
+
+              print("RESULTADO:", motivo)
+              print("TRABAJO EJECUTADO: NO")
+              print("ARCHIVOS MODIFICADOS: 0")
+              print("INTEGRIDAD CONSERVADA: SI")
+              print("RESULTADO EXPERIMENTAL: CORRECTO")
+              raise SystemExit(0)
+
+          exigir(
+              ultima_prueba == configuracion["anterior"],
+              "Orden de pruebas incorrecto"
+          )
+
+          if estado_anterior:
+              estado = copy.deepcopy(estado_anterior)
+          else:
+              estado = {
+                  **metadatos,
+                  "ciclo_confirmado": None,
+                  "ultima_consulta_correcta_utc": None,
+                  "ultima_actualizacion_datos_utc": None,
+                  "incidencias": []
+              }
+
+          estado["ultima_prueba"] = prueba
+          estado["ciclo_solicitado"] = ciclo
+          estado["ultima_consulta_utc"] = ahora
+
+          nuevas = 0
+          revisiones = 0
+          cambios = False
+
+          # Simulacion controlada de fallo de conexion.
+
+          if operacion == "error_simulado":
+
+              exigir(
+                  existentes == 3,
+                  "No existen datos validos anteriores"
+              )
+
+              actual = actual_anterior
+              historico = historico_anterior
+
+              estado["estado"] = "error"
+              estado["error"] = "FALLO_CONEXION_SIMULADO"
+
+              estado["incidencias"].append({
+                  "ciclo": ciclo,
+                  "detectado_utc": ahora,
+                  "tipo": "FALLO_CONEXION_SIMULADO",
+                  "recuperado": False
+              })
+
+          else:
+
+              # Generacion de mediciones ficticias.
+
+              if actual_anterior is None:
+                  mediciones = [
+                      medicion(
+                          "TEST-001", "2000-01-01", 10
+                      ),
+                      medicion(
+                          "TEST-002", "2000-01-01", 20
+                      ),
+                      medicion(
+                          "TEST-003", "2000-01-01", 30
+                      )
+                  ]
+              else:
+                  mediciones = copy.deepcopy(
+                      actual_anterior["mediciones"]
+                  )
+
+              if operacion == "nueva_medicion":
+                  mediciones[0] = medicion(
+                      "TEST-001", "2000-01-10", 11
+                  )
+
+              actual = {
+                  **metadatos,
+                  "mediciones": mediciones
+              }
+
+              historico = (
+                  copy.deepcopy(historico_anterior)
+                  if historico_anterior else
+                  {
+                      **metadatos,
+                      "eventos": []
+                  }
+              )
+
+              registros = {}
+
+              for evento in historico["eventos"]:
+                  m = evento["medicion"]
+                  registros[clave_medicion(m)] = m
+
+              for m in mediciones:
+                  clave = clave_medicion(m)
+                  anterior = registros.get(clave)
+
+                  if anterior is None:
+                      tipo = "nueva_medicion"
+                      nuevas += 1
+                  elif anterior != m:
+                      tipo = "revision_observada"
+                      revisiones += 1
+                  else:
+                      continue
+
+                  historico["eventos"].append({
+                      "tipo": tipo,
+                      "ciclo": ciclo,
+                      "detectado_utc": ahora,
+                      "medicion": copy.deepcopy(m)
+                  })
+
+                  registros[clave] = m
+
+              cambios = actual != actual_anterior
+
+              if cambios:
+                  estado[
+                      "ultima_actualizacion_datos_utc"
+                  ] = ahora
+
+              estado["estado"] = "correcto"
+              estado["error"] = None
+              estado["ciclo_confirmado"] = ciclo
+              estado["ultima_consulta_correcta_utc"] = ahora
+
+              for incidencia in estado["incidencias"]:
+                  if not incidencia["recuperado"]:
+                      incidencia["recuperado"] = True
+                      incidencia["recuperado_utc"] = ahora
+                      incidencia["ciclo_recuperacion"] = ciclo
+
+          estado["cambios_detectados"] = cambios
+          estado["nuevas_mediciones"] = nuevas
+          estado["revisiones_detectadas"] = revisiones
+          estado["total_eventos"] = len(
+              historico["eventos"]
+          )
+
+          estado["sha256_actual"] = hash_objeto(actual)
+          estado["sha256_historico"] = hash_objeto(historico)
+
+          verificar_coherencia(
+              actual,
+              historico,
+              estado
+          )
+
+          esperados = {
+              "P01": (3, 0, 3, True, "correcto"),
+              "P02": (0, 0, 3, False, "correcto"),
+              "P03": (1, 0, 4, True, "correcto"),
+              "P04": (0, 0, 4, False, "error"),
+              "P05": (0, 0, 4, False, "correcto")
+          }
+
+          resultado = (
+              nuevas,
+              revisiones,
+              len(historico["eventos"]),
+              cambios,
+              estado["estado"]
+          )
+
+          exigir(
+              resultado == esperados[prueba],
+              "Resultado experimental inesperado"
+          )
+
+          if prueba == "P04":
+              exigir(
+                  estado["ciclo_confirmado"] ==
+                  ultimo_confirmado,
+                  "Un ciclo fallido fue confirmado"
+              )
+
+              exigir(
+                  actual == actual_anterior and
+                  historico == historico_anterior,
+                  "El fallo altero los datos validos"
+              )
+
+              exigir(
+                  len(estado["incidencias"]) == 1 and
+                  not estado["incidencias"][0]["recuperado"],
+                  "Incidencia no registrada correctamente"
+              )
+
+          else:
+              exigir(
+                  estado["ciclo_confirmado"] == ciclo,
+                  "Confirmacion incorrecta"
+              )
+
+          if prueba == "P05":
+              exigir(
+                  len(estado["incidencias"]) == 1 and
+                  estado["incidencias"][0]["recuperado"],
+                  "Recuperacion no registrada"
+              )
+
+          carpeta.mkdir(parents=True, exist_ok=True)
+
+          modificaciones = {
+              "actual.json": guardar(ruta_actual, actual),
+              "historico.json": guardar(
+                  ruta_historico, historico
+              ),
+              "estado.json": guardar(ruta_estado, estado)
+          }
+
+          verificar_coherencia(
+              leer(ruta_actual),
+              leer(ruta_historico),
+              leer(ruta_estado)
+          )
+
+          hashes_despues = {
+              str(r): hash_archivo(r)
+              for r in rutas
+          }
+
+          if prueba in ("P02", "P04", "P05"):
+              for ruta in (ruta_actual, ruta_historico):
+                  exigir(
+                      hashes_antes[str(ruta)] ==
+                      hashes_despues[str(ruta)],
+                      "Archivo valido modificado indebidamente"
+                  )
+
+          print()
+          print("=== RESULTADOS ===")
+          print("CICLO SOLICITADO:", ciclo)
+          print(
+              "CICLO CONFIRMADO:",
+              estado["ciclo_confirmado"]
+          )
+          print("ESTADO:", estado["estado"])
+          print("CAMBIOS DETECTADOS:", cambios)
+          print("NUEVAS MEDICIONES:", nuevas)
+          print("REVISIONES:", revisiones)
+          print("TOTAL EVENTOS:", estado["total_eventos"])
+          print("INCIDENCIAS:", len(estado["incidencias"]))
+
+          print()
+          print("=== ARCHIVOS ===")
+
+          for ruta in rutas:
+              print(ruta.name)
+              print("  BYTES:", ruta.stat().st_size)
+              print("  SHA256:", hash_archivo(ruta))
+              print(
+                  "  MODIFICADO:",
+                  modificaciones[ruta.name]
+              )
+
+          print()
+          print("INTEGRIDAD JSON: CORRECTA")
+          print("COHERENCIA PERSISTENTE: CORRECTA")
+          print("CONSULTAS REALES SINAC: 0")
+          print("RESULTADO EXPERIMENTAL: CORRECTO")
+          PY
+
+      - name: Persistir y verificar en Git
+        env:
+          PRUEBA: ${{ inputs.prueba }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -- \
+            datos-ciclos-sinteticos/actual.json \
+            datos-ciclos-sinteticos/historico.json \
+            datos-ciclos-sinteticos/estado.json
+
+          if git diff --cached --quiet; then
+            echo "SIN MODIFICACIONES PERSISTENTES"
+            echo "NO SE GENERA COMMIT"
+            exit 0
+          fi
+
+          git diff --cached --stat
+
+          git commit -m "Prueba sintetica de ciclos ${PRUEBA}"
+
+          git push origin HEAD:main
+
+          LOCAL=$(git rev-parse HEAD)
+          REMOTO=$(git ls-remote origin refs/heads/main | cut -f1)
+
+          echo "COMMIT LOCAL: $LOCAL"
+          echo "COMMIT REMOTO: $REMOTO"
+
+          test "$LOCAL" = "$REMOTO"
+
+          echo "PERSISTENCIA REMOTA: VERIFICADA"
