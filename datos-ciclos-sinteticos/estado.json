@@ -1,22 +1,29 @@
 {
   "aviso": "DATOS FICTICIOS. NO REPRESENTAN LA CALIDAD REAL DEL AGUA.",
-  "cambios_detectados": true,
+  "cambios_detectados": false,
   "ciclo_confirmado": "2000-01-11",
-  "ciclo_solicitado": "2000-01-11",
+  "ciclo_solicitado": "2000-01-14",
   "datos_sinteticos": true,
   "entorno": "experimental",
-  "error": null,
-  "estado": "correcto",
+  "error": "FALLO_CONEXION_SIMULADO",
+  "estado": "error",
   "fuente": "SIMULACION",
-  "incidencias": [],
-  "nuevas_mediciones": 1,
+  "incidencias": [
+    {
+      "ciclo": "2000-01-14",
+      "detectado_utc": "2026-12-20T22:28:40.716102+00:00",
+      "recuperado": false,
+      "tipo": "FALLO_CONEXION_SIMULADO"
+    }
+  ],
+  "nuevas_mediciones": 0,
   "revisiones_detectadas": 0,
   "sha256_actual": "55d84b6e7e4530ecfd35ed06bce7ea93cb08b900b733142e1349d6cabf5b09ae",
   "sha256_historico": "54e80609bd9e59d69a16bf4d0e2f987cbab35b046a10eebddee840dba895678b",
   "total_eventos": 4,
   "ultima_actualizacion_datos_utc": "2026-12-20T22:26:52.854115+00:00",
   "ultima_consulta_correcta_utc": "2026-12-20T22:26:52.854115+00:00",
-  "ultima_consulta_utc": "2026-12-20T22:26:52.854115+00:00",
-  "ultima_prueba": "P03",
+  "ultima_consulta_utc": "2026-12-20T22:28:40.716102+00:00",
+  "ultima_prueba": "P04",
   "version": 1
 }
