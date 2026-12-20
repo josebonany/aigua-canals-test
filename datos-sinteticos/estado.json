@@ -3,7 +3,7 @@
   "cambios_detectados": false,
   "datos_sinteticos": true,
   "entorno": "experimental",
-  "estado": "error_simulado",
+  "estado": "correcto",
   "fuente": "SIMULACION",
   "incidencias": [
     {
@@ -19,9 +19,9 @@
   "total_historico": 5,
   "total_parametros": 3,
   "ultima_actualizacion_utc": "2026-12-20T20:18:59.341771+00:00",
-  "ultima_consulta_correcta_utc": "2026-12-20T20:18:59.341771+00:00",
-  "ultima_consulta_utc": "2026-12-20T20:22:10.400896+00:00",
-  "ultima_prueba": "E",
-  "ultimo_error": "Fallo de conexion simulado",
+  "ultima_consulta_correcta_utc": "2026-12-20T20:24:37.779778+00:00",
+  "ultima_consulta_utc": "2026-12-20T20:24:37.779778+00:00",
+  "ultima_prueba": "F",
+  "ultimo_error": null,
   "version": 1
 }
