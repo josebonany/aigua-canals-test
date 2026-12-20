@@ -1,0 +1,323 @@
+
+name: Prueba de automatizacion
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: automatizacion-sintetica
+  cancel-in-progress: false
+
+jobs:
+  prueba-automatizacion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Obtener repositorio
+        uses: actions/checkout@v5
+        with:
+          ref: main
+
+      - name: Ejecutar ciclo sintetico automatico
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import json
+          import hashlib
+          import urllib.request
+          from pathlib import Path
+          from datetime import datetime, timezone
+
+          carpeta = Path("datos-automatizacion-sinteticos")
+
+          metadata = {
+              "version": 1,
+              "entorno": "experimental",
+              "datos_sinteticos": True,
+              "fuente": "SIMULACION",
+              "aviso": (
+                  "DATOS FICTICIOS. NO REPRESENTAN "
+                  "LA CALIDAD REAL DEL AGUA."
+              )
+          }
+
+          limite = 3
+          run_id = int(os.environ["GITHUB_RUN_ID"])
+          repositorio = os.environ["GITHUB_REPOSITORY"]
+          evento = os.environ["GITHUB_EVENT_NAME"]
+          intento = int(os.environ["GITHUB_RUN_ATTEMPT"])
+
+          ahora = datetime.now(timezone.utc).isoformat()
+
+          def serializar(objeto):
+              return (
+                  json.dumps(
+                      objeto,
+                      ensure_ascii=False,
+                      sort_keys=True,
+                      indent=2
+                  ) + "\n"
+              ).encode("utf-8")
+
+          def sha256(datos):
+              return hashlib.sha256(datos).hexdigest()
+
+          def leer(nombre):
+              ruta = carpeta / nombre
+              if not ruta.exists():
+                  return None
+
+              objeto = json.loads(ruta.read_bytes())
+
+              for clave, valor in metadata.items():
+                  if objeto.get(clave) != valor:
+                      raise ValueError(
+                          f"Metadatos incorrectos: {nombre}"
+                      )
+
+              return objeto
+
+          def guardar(nombre, objeto):
+              ruta = carpeta / nombre
+              contenido = serializar(objeto)
+              temporal = ruta.with_suffix(".tmp")
+
+              temporal.write_bytes(contenido)
+              temporal.replace(ruta)
+
+              if ruta.read_bytes() != contenido:
+                  raise ValueError(
+                      f"Error de escritura: {nombre}"
+                  )
+
+              if json.loads(ruta.read_bytes()) != objeto:
+                  raise ValueError(
+                      f"Error de integridad: {nombre}"
+                  )
+
+          print("=== AUTOMATIZACION SINTETICA ===")
+          print("UTC EJECUCION:", ahora)
+          print("EVENTO:", evento)
+          print("RUN ID:", run_id)
+          print("INTENTO:", intento)
+          print("CONSULTAS REALES SINAC: 0")
+
+          if evento != "schedule":
+              raise ValueError("Activacion no programada")
+
+          actual = leer("actual.json")
+          historico = leer("historico.json")
+          estado = leer("estado.json")
+
+          existentes = [
+              objeto is not None
+              for objeto in (actual, historico, estado)
+          ]
+
+          if any(existentes) and not all(existentes):
+              raise ValueError("Persistencia incompleta")
+
+          if estado is not None:
+              for nombre, clave in (
+                  ("actual.json", "sha256_actual"),
+                  ("historico.json", "sha256_historico")
+              ):
+                  huella = sha256(
+                      (carpeta / nombre).read_bytes()
+                  )
+
+                  if huella != estado[clave]:
+                      raise ValueError(
+                          f"Integridad previa incorrecta: {nombre}"
+                      )
+
+              ciclos = historico["ciclos"]
+
+              if len(ciclos) != estado["ciclos_confirmados"]:
+                  raise ValueError("Contador incoherente")
+
+              if not ciclos or ciclos[-1] != actual["ciclo"]:
+                  raise ValueError("Ultimo ciclo incoherente")
+
+              if ciclos[-1]["run_id"] != estado["ultimo_run_id"]:
+                  raise ValueError("Identificador incoherente")
+
+          else:
+              ciclos = []
+
+          if any(c["run_id"] == run_id for c in ciclos):
+              print("RESULTADO: DUPLICADO")
+              print("ARCHIVOS MODIFICADOS: 0")
+              raise SystemExit(0)
+
+          if len(ciclos) >= limite:
+              print("RESULTADO: LIMITE EXPERIMENTAL ALCANZADO")
+              print("CICLOS CONFIRMADOS:", len(ciclos))
+              print("ARCHIVOS MODIFICADOS: 0")
+              raise SystemExit(0)
+
+          url = (
+              f"https://api.github.com/repos/{repositorio}"
+              f"/actions/runs/{run_id}"
+          )
+
+          solicitud = urllib.request.Request(
+              url,
+              headers={
+                  "Authorization": (
+                      "Bearer " + os.environ["GH_TOKEN"]
+                  ),
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "Aigua-Canals-Test"
+              }
+          )
+
+          with urllib.request.urlopen(
+              solicitud, timeout=30
+          ) as respuesta:
+              informacion = json.load(respuesta)
+
+          if informacion["id"] != run_id:
+              raise ValueError("RUN ID incorrecto")
+
+          if informacion["event"] != "schedule":
+              raise ValueError("Evento remoto incorrecto")
+
+          creado = datetime.fromisoformat(
+              informacion["created_at"].replace(
+                  "Z", "+00:00"
+              )
+          )
+
+          creado_utc = creado.isoformat()
+
+          print("UTC CREACION RUN:", creado_utc)
+
+          if ciclos:
+              anterior = datetime.fromisoformat(
+                  ciclos[-1]["creado_utc"]
+              )
+
+              if creado <= anterior:
+                  print("RESULTADO: OBSOLETO")
+                  print("ARCHIVOS MODIFICADOS: 0")
+                  raise SystemExit(0)
+
+          numero = len(ciclos) + 1
+
+          ciclo = {
+              "numero": numero,
+              "run_id": run_id,
+              "intento": intento,
+              "evento": evento,
+              "creado_utc": creado_utc,
+              "ejecutado_utc": ahora,
+              "medicion": {
+                  "codigo": "TEST-AUTO-001",
+                  "parametro": "Parametro ficticio",
+                  "valor": 10 + numero,
+                  "unidad": "UNIDAD FICTICIA"
+              }
+          }
+
+          ciclos.append(ciclo)
+
+          actual = {
+              **metadata,
+              "ciclo": ciclo
+          }
+
+          historico = {
+              **metadata,
+              "ciclos": ciclos
+          }
+
+          estado = {
+              **metadata,
+              "estado": "correcto",
+              "ciclos_confirmados": numero,
+              "limite_experimental": limite,
+              "experimento_completado": numero == limite,
+              "ultimo_run_id": run_id,
+              "ultima_creacion_utc": creado_utc,
+              "ultima_ejecucion_utc": ahora,
+              "consultas_reales_sinac": 0,
+              "sha256_actual": sha256(
+                  serializar(actual)
+              ),
+              "sha256_historico": sha256(
+                  serializar(historico)
+              )
+          }
+
+          carpeta.mkdir(parents=True, exist_ok=True)
+
+          guardar("actual.json", actual)
+          guardar("historico.json", historico)
+          guardar("estado.json", estado)
+
+          print("\n=== RESULTADOS ===")
+          print("CICLO CONFIRMADO:", numero)
+          print("TOTAL CICLOS:", len(ciclos))
+          print("VALOR FICTICIO:", 10 + numero)
+          print("EXPERIMENTO COMPLETADO:", numero == limite)
+
+          print("\n=== ARCHIVOS ===")
+
+          for nombre in (
+              "actual.json",
+              "historico.json",
+              "estado.json"
+          ):
+              contenido = (carpeta / nombre).read_bytes()
+
+              print(nombre)
+              print("  BYTES:", len(contenido))
+              print("  SHA256:", sha256(contenido))
+
+          print("INTEGRIDAD JSON: CORRECTA")
+          print("CONSULTAS REALES SINAC: 0")
+          print("RESULTADO EXPERIMENTAL: CORRECTO")
+          PY
+
+      - name: Verificar persistencia remota
+        run: |
+          set -euo pipefail
+
+          git add -- \
+            datos-automatizacion-sinteticos/actual.json \
+            datos-automatizacion-sinteticos/historico.json \
+            datos-automatizacion-sinteticos/estado.json
+
+          if git diff --cached --quiet; then
+            echo "SIN MODIFICACIONES PERSISTENTES"
+            echo "NO SE GENERA COMMIT"
+            exit 0
+          fi
+
+          git diff --cached --stat
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git commit -m "Ciclo automatico sintetico ${GITHUB_RUN_ID}"
+          git push origin HEAD:main
+
+          LOCAL=$(git rev-parse HEAD)
+          REMOTO=$(git ls-remote origin refs/heads/main | cut -f1)
+
+          echo "COMMIT LOCAL: $LOCAL"
+          echo "COMMIT REMOTO: $REMOTO"
+
+          test "$LOCAL" = "$REMOTO"
+
+          echo "PERSISTENCIA REMOTA: VERIFICADA"
