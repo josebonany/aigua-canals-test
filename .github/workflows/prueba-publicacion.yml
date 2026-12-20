@@ -1,0 +1,109 @@
+name: prueba-publicacion
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: prueba-publicacion
+  cancel-in-progress: false
+
+jobs:
+  prueba-publicacion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Recuperar repositorio
+        uses: actions/checkout@v5
+
+      - name: Generar identificador de publicacion
+        run: |
+          python3 - <<'PY'
+          import json
+          import hashlib
+          from pathlib import Path
+          from datetime import datetime, timezone
+
+          archivo = Path("datos-sinteticos/publicacion.json")
+          archivo.parent.mkdir(parents=True, exist_ok=True)
+
+          anterior = 0
+
+          if archivo.exists():
+              previo = json.loads(
+                  archivo.read_text(encoding="utf-8")
+              )
+
+              if previo.get("datos_sinteticos") is not True:
+                  raise ValueError("Archivo no sintetico")
+
+              anterior = previo["identificador"]
+
+              if type(anterior) is not int or anterior < 1:
+                  raise ValueError("Identificador incorrecto")
+
+          identificador = anterior + 1
+
+          datos = {
+              "version": 1,
+              "entorno": "experimental",
+              "datos_sinteticos": True,
+              "fuente": "SIMULACION",
+              "aviso": "DATOS FICTICIOS. NO REPRESENTAN LA CALIDAD REAL DEL AGUA.",
+              "identificador": identificador,
+              "generado_utc": datetime.now(
+                  timezone.utc
+              ).isoformat(),
+              "finalidad": "Prueba de propagacion GitHub Pages"
+          }
+
+          contenido = (
+              json.dumps(
+                  datos,
+                  ensure_ascii=False,
+                  indent=2,
+                  sort_keys=True
+              ) + "\n"
+          ).encode("utf-8")
+
+          temporal = archivo.with_suffix(".tmp")
+          temporal.write_bytes(contenido)
+          temporal.replace(archivo)
+
+          recuperado = archivo.read_bytes()
+
+          assert recuperado == contenido
+          assert json.loads(recuperado) == datos
+
+          print("=== PRUEBA DE PUBLICACION ===")
+          print("IDENTIFICADOR ANTERIOR:", anterior)
+          print("IDENTIFICADOR NUEVO:", identificador)
+          print("GENERADO UTC:", datos["generado_utc"])
+          print("DATOS SINTETICOS:", True)
+          print("CONSULTAS AL SINAC:", 0)
+          print("ARCHIVO:", archivo)
+          print("BYTES:", len(recuperado))
+          print("SHA256:", hashlib.sha256(
+              recuperado
+          ).hexdigest())
+          print("GENERACION: CORRECTA")
+          PY
+
+      - name: Persistir archivo experimental
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add datos-sinteticos/publicacion.json
+
+          echo "=== ARCHIVOS MODIFICADOS ==="
+          git diff --cached --stat
+
+          git commit -m "Prueba experimental de publicacion"
+          git push origin HEAD:main
+
+          echo "PERSISTENCIA EN GIT: CORRECTA"
+          git log -1 --format="%H %s"
