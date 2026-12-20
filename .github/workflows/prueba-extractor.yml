@@ -1,0 +1,392 @@
+name: Prueba integral extractor SINAC
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prueba-extractor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Comprobar entorno Python
+        run: python3 --version
+
+      - name: Ejecutar extractor integral V2
+        run: |
+          python3 - <<'PY'
+          import urllib.request
+          import json
+          import hashlib
+          import re
+          import unicodedata
+          from html.parser import HTMLParser
+          from datetime import datetime, timezone
+          from decimal import Decimal, InvalidOperation
+          from collections import Counter
+
+          URL = (
+              "https://sinac.sanidad.gob.es/CiudadanoWeb/ciudadano/"
+              "informacionAbastecimientoActionDetalleRed.do"
+              "?codComunidad=10&codProvincia=46"
+              "&codMunicipio=46081&idRed=572&method=Buscar"
+          )
+
+          def normalize(text):
+              text = unicodedata.normalize("NFKD", text)
+              text = "".join(
+                  c for c in text
+                  if not unicodedata.combining(c)
+              )
+              return " ".join(text.casefold().split())
+
+          class Extractor(HTMLParser):
+              def __init__(self):
+                  super().__init__(convert_charrefs=True)
+                  self.tables = []
+                  self.stack = []
+                  self.fields = {}
+                  self.bulletins = set()
+
+              def handle_starttag(self, tag, attrs):
+                  a = dict(attrs)
+
+                  if tag == "input":
+                      if a.get("name") in ("idRed", "codMunicipio"):
+                          self.fields[a["name"]] = a.get("value", "")
+
+                  elif tag == "a":
+                      href = a.get("href", "")
+                      match = re.fullmatch(
+                          r"javascript:verDetalle\((\d+)\);?", href
+                      )
+                      if match:
+                          self.bulletins.add(match.group(1))
+
+                  if tag == "table":
+                      t = {
+                          "rows": [],
+                          "row": None,
+                          "cell": None
+                      }
+                      self.tables.append(t)
+                      self.stack.append(t)
+
+                  elif self.stack:
+                      t = self.stack[-1]
+                      if tag == "tr":
+                          t["row"] = []
+                      elif tag in ("td", "th"):
+                          t["cell"] = []
+                      elif tag == "br" and t["cell"] is not None:
+                          t["cell"].append(" ")
+
+              def handle_data(self, data):
+                  if self.stack:
+                      t = self.stack[-1]
+                      if t["cell"] is not None:
+                          t["cell"].append(data)
+
+              def handle_endtag(self, tag):
+                  if not self.stack:
+                      return
+
+                  t = self.stack[-1]
+
+                  if tag in ("td", "th"):
+                      if t["cell"] is not None:
+                          value = " ".join(
+                              "".join(t["cell"]).split()
+                          )
+                          if t["row"] is not None:
+                              t["row"].append(value)
+                          t["cell"] = None
+
+                  elif tag == "tr":
+                      if t["row"] is not None:
+                          t["rows"].append(t["row"])
+                          t["row"] = None
+
+                  elif tag == "table":
+                      self.stack.pop()
+
+          def fingerprint(data):
+              raw = json.dumps(
+                  data, ensure_ascii=False,
+                  sort_keys=True, separators=(",", ":")
+              ).encode("utf-8")
+              return hashlib.sha256(raw).hexdigest()
+
+          def extract():
+              with urllib.request.urlopen(URL, timeout=90) as r:
+                  raw = r.read()
+
+                  if r.status != 200:
+                      raise ValueError("Respuesta HTTP inesperada")
+
+                  html = raw.decode(
+                      r.headers.get_content_charset() or "utf-8"
+                  )
+
+                  print("HTTP:", r.status)
+                  print("BYTES:", len(raw))
+
+              p = Extractor()
+              p.feed(html)
+              p.close()
+
+              print("TABLAS:", len(p.tables))
+
+              if p.fields.get("idRed") != "572":
+                  raise ValueError("Red incorrecta")
+
+              if p.fields.get("codMunicipio") != "46081":
+                  raise ValueError("Municipio incorrecto")
+
+              expected = [
+                  "codigo", "parametro", "valor cuantificado",
+                  "unidad", "fecha", "laboratorio"
+              ]
+
+              candidates = [
+                  t["rows"] for t in p.tables
+                  if t["rows"] and
+                  [normalize(c) for c in t["rows"][0]] == expected
+              ]
+
+              print("TABLAS ANALITICAS IDENTIFICADAS:", len(candidates))
+
+              if len(candidates) != 1:
+                  raise ValueError(
+                      "Tabla analitica ausente o ambigua"
+                  )
+
+              records = []
+              errors = []
+
+              for row in candidates[0][1:]:
+                  if len(row) != 6:
+                      errors.append("Fila con estructura incorrecta")
+                      continue
+
+                  code, name, value, unit, date, lab = row
+
+                  if normalize(value) == "sin datos en sinac":
+                      status = "sin_datos"
+                  elif not value or not date or not unit or not lab:
+                      status = "incompleto"
+                  else:
+                      status = "disponible"
+
+                  if date:
+                      try:
+                          datetime.strptime(date, "%d/%m/%Y")
+                      except ValueError:
+                          errors.append("Fecha incorrecta: " + code)
+
+                  numeric = None
+
+                  if value and status != "sin_datos":
+                      try:
+                          number = Decimal(value.replace(",", "."))
+                          if number.is_finite():
+                              numeric = str(number)
+                      except InvalidOperation:
+                          pass
+
+                  records.append({
+                      "codigo": code,
+                      "parametro": name,
+                      "valor_original": value,
+                      "valor_numerico": numeric,
+                      "unidad": unit,
+                      "fecha": date,
+                      "laboratorio": lab,
+                      "estado": status
+                  })
+
+              codes = Counter(x["codigo"] for x in records)
+              duplicates = [
+                  c for c, n in codes.items() if n > 1
+              ]
+
+              recommendations = []
+              bulletins = []
+
+              for t in p.tables:
+                  for row in t["rows"]:
+
+                      if row and normalize(row[0]) == "recomendacion":
+                          recommendations.append(row[1:])
+
+                      if (
+                          len(row) == 4
+                          and normalize(row[2]) == "ver"
+                          and normalize(row[3]) == "descargar"
+                      ):
+                          bulletins.append({
+                              "fecha": row[0],
+                              "calificacion": row[1]
+                          })
+
+              data = {
+                  "fuente": "SINAC",
+                  "municipio": "46081",
+                  "red": "572",
+                  "parametros": sorted(
+                      records, key=lambda x: x["codigo"]
+                  ),
+                  "recomendaciones": recommendations,
+                  "boletines": bulletins,
+                  "identificadores_boletines": sorted(p.bulletins)
+              }
+
+              return data, errors, duplicates
+
+          try:
+              print("INICIO DE LA PRUEBA INTEGRAL REMOTA V2")
+              print("UTC:", datetime.now(timezone.utc).isoformat())
+
+              data, errors, duplicates = extract()
+
+              records = data["parametros"]
+              counts = Counter(x["estado"] for x in records)
+
+              print()
+              print("=== RESUMEN ANALITICO ===")
+              print("TOTAL PARAMETROS:", len(records))
+              print("DISPONIBLES:", counts["disponible"])
+              print("SIN DATOS:", counts["sin_datos"])
+              print("INCOMPLETOS:", counts["incompleto"])
+              print("CODIGOS DUPLICADOS:", duplicates)
+              print("ERRORES ESTRUCTURALES:", errors)
+
+              print()
+              print("=== PARAMETROS PRINCIPALES ===")
+
+              principal = {
+                  "001", "002", "003", "026",
+                  "045", "047", "051", "054", "065"
+              }
+
+              for x in records:
+                  if x["codigo"] in principal:
+                      print(
+                          x["codigo"], "|",
+                          x["parametro"], "|",
+                          x["valor_original"], "|",
+                          x["unidad"], "|",
+                          x["fecha"], "|",
+                          x["estado"]
+                      )
+
+              print()
+              print("=== REGISTROS INCOMPLETOS ===")
+
+              for x in records:
+                  if x["estado"] == "incompleto":
+                      print(json.dumps(x, ensure_ascii=False))
+
+              print()
+              print("=== RECOMENDACIONES ===")
+              print(data["recomendaciones"])
+
+              print()
+              print("=== BOLETINES ===")
+              print("TOTAL:", len(data["boletines"]))
+              print("IDENTIFICADORES:",
+                    len(data["identificadores_boletines"]))
+
+              print("CALIFICACIONES:", dict(Counter(
+                  x["calificacion"] for x in data["boletines"]
+              )))
+
+              print()
+              print("=== VALIDACION JSON ===")
+
+              serialized = json.dumps(
+                  data, ensure_ascii=False, indent=2
+              )
+
+              restored = json.loads(serialized)
+
+              print("JSON VALIDO:", restored == data)
+              print("TAMANO UTF-8:",
+                    len(serialized.encode("utf-8")), "bytes")
+
+              original_hash = fingerprint(data)
+              print("SHA256 DATOS:", original_hash)
+
+              print()
+              print("=== DETECCION DE CAMBIOS ===")
+
+              identical = json.loads(serialized)
+              identical_ok = (
+                  fingerprint(identical) == original_hash
+              )
+
+              print("COPIA IDENTICA:", identical_ok)
+
+              modified = json.loads(serialized)
+              simulated = False
+
+              for x in modified["parametros"]:
+                  if x["codigo"] == "051":
+                      x["valor_original"] = (
+                          "7.5" if x["valor_original"] != "7.5"
+                          else "7.6"
+                      )
+                      x["valor_numerico"] = x["valor_original"]
+                      simulated = True
+                      break
+
+              change_detected = (
+                  simulated and
+                  fingerprint(modified) != original_hash
+              )
+
+              print("CAMBIO SIMULADO DETECTADO:", change_detected)
+
+              print()
+              print("=== VALIDACION FINAL ===")
+
+              checks = {
+                  "red_correcta": data["red"] == "572",
+                  "municipio_correcto": data["municipio"] == "46081",
+                  "parametros_presentes": len(records) > 0,
+                  "principales_presentes": principal.issubset(
+                      {x["codigo"] for x in records}
+                  ),
+                  "sin_duplicados": not duplicates,
+                  "sin_errores_estructurales": not errors,
+                  "campo_recomendaciones_identificado":
+                      len(data["recomendaciones"]) > 0,
+                  "boletines_presentes":
+                      len(data["boletines"]) > 0,
+                  "recuento_boletines_coherente":
+                      len(data["boletines"]) ==
+                      len(data["identificadores_boletines"]),
+                  "json_valido": restored == data,
+                  "copia_identica": identical_ok,
+                  "deteccion_cambios": change_detected
+              }
+
+              for name, result in checks.items():
+                  print(name, ":", result)
+
+              if not all(checks.values()):
+                  raise ValueError("Validacion integral fallida")
+
+              print("RESULTADO: CORRECTO")
+
+          except Exception as e:
+              print("ERROR CONTROLADO:", type(e).__name__, str(e))
+              raise SystemExit(1)
+
+          finally:
+              print("FIN DE LA PRUEBA")
+
+          PY
