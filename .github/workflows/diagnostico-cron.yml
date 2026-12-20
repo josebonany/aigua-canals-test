@@ -1,0 +1,13 @@
+
+name: Diagnostico CRON
+
+on:
+  schedule:
+    - cron: '3-59/5 * * * *'
+
+jobs:
+  diagnostico:
+    runs-on: ubuntu-latest
+
+    steps:
+      - run: date -u
