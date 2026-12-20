@@ -1,0 +1,87 @@
+
+name: Prueba de conectividad SINAC
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prueba-sinac:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Comprobar entorno
+        run: |
+          echo "=== SISTEMA OPERATIVO ==="
+          cat /etc/os-release
+          echo "=== VERSION DE PYTHON ==="
+          python3 --version
+
+      - name: Comprobar DNS y conectividad SINAC
+        run: |
+          python3 - <<'PY'
+          import socket
+          import urllib.request
+          import hashlib
+          import re
+          from datetime import datetime, timezone
+
+          host = "sinac.sanidad.gob.es"
+
+          url = (
+              "https://sinac.sanidad.gob.es/CiudadanoWeb/ciudadano/"
+              "informacionAbastecimientoActionDetalleRed.do"
+              "?codComunidad=10&codProvincia=46"
+              "&codMunicipio=46081&idRed=572&method=Buscar"
+          )
+
+          print("=== INICIO DE LA PRUEBA REMOTA ===")
+          print("UTC:", datetime.now(timezone.utc).isoformat())
+
+          print("=== RESOLUCION DNS ===")
+          addresses = sorted({
+              x[4][0] for x in socket.getaddrinfo(
+                  host, 443, type=socket.SOCK_STREAM
+              )
+          })
+          print("HOST:", host)
+          print("DIRECCIONES:", addresses)
+
+          print("=== CONSULTA HTTPS ===")
+
+          with urllib.request.urlopen(url, timeout=90) as r:
+              raw = r.read()
+              status = r.status
+              charset = r.headers.get_content_charset() or "utf-8"
+              html = raw.decode(charset)
+
+              print("HTTP:", status)
+              print("URL FINAL:", r.geturl())
+              print("CONTENT-TYPE:", r.headers.get("Content-Type"))
+              print("CODIFICACION:", charset)
+              print("BYTES:", len(raw))
+              print("SHA256 HTML:", hashlib.sha256(raw).hexdigest())
+
+          print("=== VALIDACION DEL CONTENIDO ===")
+
+          checks = {
+              "HTTP_200": status == 200,
+              "CANALS": "CANALS" in html.upper(),
+              "TURBIDEZ": "TURBIDEZ" in html.upper(),
+              "NITRATO": "NITRATO" in html.upper(),
+              "BOLETINES": "verDetalle(" in html,
+              "TABLAS_HTML": bool(re.search(r"<table\b", html, re.I))
+          }
+
+          for name, result in checks.items():
+              print(name, ":", result)
+
+          if not all(checks.values()):
+              raise SystemExit("RESULTADO: REQUIERE REVISION")
+
+          print("RESULTADO: CORRECTO")
+          print("=== FIN DE LA PRUEBA REMOTA ===")
+          PY
