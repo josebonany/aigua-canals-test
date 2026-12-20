@@ -1,0 +1,666 @@
+name: Prueba de persistencia sintetica
+
+on:
+  workflow_dispatch:
+    inputs:
+      prueba:
+        description: "Seleccionar prueba de persistencia"
+        required: true
+        type: choice
+        default: A
+        options:
+          - A
+          - B
+          - C
+          - D
+          - E
+          - F
+
+permissions:
+  contents: write
+
+concurrency:
+  group: persistencia-sintetica
+  cancel-in-progress: false
+
+jobs:
+  prueba-persistencia-sintetica:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Recuperar repositorio
+        uses: actions/checkout@v5
+        with:
+          ref: main
+
+      - name: Ejecutar prueba sintetica
+        env:
+          PRUEBA: ${{ inputs.prueba }}
+        run: |
+          python3 - <<'PY'
+          import copy
+          import json
+          import hashlib
+          import os
+          from pathlib import Path
+          from datetime import datetime, timezone
+
+          ROOT = Path("datos-sinteticos")
+          TEST = os.environ["PRUEBA"]
+          NOW = datetime.now(timezone.utc).isoformat()
+
+          FILES = (
+              "actual.json",
+              "historico.json",
+              "estado.json"
+          )
+
+          META = {
+              "version": 1,
+              "entorno": "experimental",
+              "datos_sinteticos": True,
+              "fuente": "SIMULACION",
+              "aviso": (
+                  "DATOS FICTICIOS. NO REPRESENTAN "
+                  "LA CALIDAD REAL DEL AGUA."
+              )
+          }
+
+          def require(condition, message):
+              if not condition:
+                  raise ValueError(message)
+
+          def document(**fields):
+              return {**META, **fields}
+
+          def encode(data):
+              return json.dumps(
+                  data,
+                  ensure_ascii=False,
+                  indent=2,
+                  sort_keys=True
+              ) + "\n"
+
+          def digest(data):
+              raw = json.dumps(
+                  data,
+                  ensure_ascii=False,
+                  sort_keys=True,
+                  separators=(",", ":")
+              ).encode("utf-8")
+              return hashlib.sha256(raw).hexdigest()
+
+          def file_digest(name):
+              return hashlib.sha256(
+                  (ROOT / name).read_bytes()
+              ).hexdigest()
+
+          def read_json(name):
+              path = ROOT / name
+
+              if not path.exists():
+                  return None
+
+              data = json.loads(
+                  path.read_text(encoding="utf-8")
+              )
+
+              require(
+                  all(data.get(k) == v
+                      for k, v in META.items()),
+                  "Archivo no identificado como sintetico"
+              )
+
+              return data
+
+          def write_json(name, data):
+              require(
+                  name in FILES,
+                  "Archivo no autorizado"
+              )
+
+              require(
+                  all(data.get(k) == v
+                      for k, v in META.items()),
+                  "Metadatos sinteticos incorrectos"
+              )
+
+              path = ROOT / name
+              content = encode(data)
+
+              require(
+                  json.loads(content) == data,
+                  "JSON no valido"
+              )
+
+              if path.exists():
+                  if path.read_text(
+                      encoding="utf-8"
+                  ) == content:
+                      print(name, ": SIN CAMBIOS")
+                      return
+
+              temp = path.with_suffix(".tmp")
+              temp.write_text(
+                  content,
+                  encoding="utf-8"
+              )
+              temp.replace(path)
+
+              print(name, ": GUARDADO")
+
+          def measurement(code, name, value, unit, date):
+              return {
+                  "datos_sinteticos": True,
+                  "codigo": code,
+                  "parametro": name,
+                  "valor_original": value,
+                  "valor_numerico": value,
+                  "unidad": unit,
+                  "fecha": date,
+                  "laboratorio": "LABORATORIO FICTICIO",
+                  "estado": "disponible"
+              }
+
+          def initial_records():
+              return [
+                  measurement(
+                      "TEST-001",
+                      "Parametro ficticio A",
+                      "10",
+                      "unidad ficticia",
+                      "2000-01-01"
+                  ),
+                  measurement(
+                      "TEST-002",
+                      "Parametro ficticio B",
+                      "20",
+                      "unidad ficticia",
+                      "2000-01-01"
+                  ),
+                  measurement(
+                      "TEST-003",
+                      "Parametro ficticio C",
+                      "30",
+                      "unidad ficticia",
+                      "2000-01-01"
+                  )
+              ]
+
+          def measurement_key(record):
+              return (
+                  record["codigo"],
+                  record["fecha"]
+              )
+
+          def update_history(history, records):
+              result = copy.deepcopy(history)
+              latest = {}
+
+              for event in result["mediciones"]:
+                  record = event["medicion"]
+                  latest[measurement_key(record)] = record
+
+              added = 0
+              revised = 0
+
+              for record in records:
+                  key = measurement_key(record)
+                  previous = latest.get(key)
+
+                  if previous == record:
+                      continue
+
+                  if previous is None:
+                      kind = "nueva_medicion"
+                      added += 1
+                  else:
+                      kind = "revision_observada"
+                      revised += 1
+
+                  result["mediciones"].append({
+                      "tipo": kind,
+                      "detectado_utc": NOW,
+                      "medicion": copy.deepcopy(record)
+                  })
+
+                  latest[key] = copy.deepcopy(record)
+
+              return result, added, revised
+
+          def validate_records(records):
+              require(
+                  bool(records),
+                  "No existen mediciones"
+              )
+
+              codes = [r["codigo"] for r in records]
+
+              require(
+                  len(codes) == len(set(codes)),
+                  "Codigos duplicados"
+              )
+
+              for record in records:
+                  require(
+                      record["datos_sinteticos"] is True,
+                      "Medicion no sintetica"
+                  )
+
+                  require(
+                      record["codigo"].startswith("TEST-"),
+                      "Codigo no experimental"
+                  )
+
+                  require(
+                      record["laboratorio"] ==
+                      "LABORATORIO FICTICIO",
+                      "Laboratorio no experimental"
+                  )
+
+          def validate_history(history, actual):
+              latest = {}
+
+              for event in history["mediciones"]:
+                  record = event["medicion"]
+                  key = measurement_key(record)
+                  previous = latest.get(key)
+
+                  expected = (
+                      "nueva_medicion"
+                      if previous is None
+                      else "revision_observada"
+                  )
+
+                  require(
+                      event["tipo"] == expected,
+                      "Secuencia historica incorrecta"
+                  )
+
+                  require(
+                      previous != record,
+                      "Evento historico duplicado"
+                  )
+
+                  latest[key] = record
+
+              for record in actual["parametros"]:
+                  require(
+                      latest.get(
+                          measurement_key(record)
+                      ) == record,
+                      "Historico y datos actuales incoherentes"
+                  )
+
+          def simulated_source(records, fail=False):
+              if fail:
+                  raise ConnectionError(
+                      "Fallo de conexion simulado"
+                  )
+
+              return copy.deepcopy(records)
+
+          print("=== PRUEBA DE PERSISTENCIA SINTETICA ===")
+          print("PRUEBA:", TEST)
+          print("UTC:", NOW)
+          print("DATOS FICTICIOS:", True)
+          print("CONSULTAS AL SINAC:", 0)
+
+          try:
+              actual = read_json("actual.json")
+              history = read_json("historico.json")
+              state = read_json("estado.json")
+
+              existing = [
+                  x is not None
+                  for x in (actual, history, state)
+              ]
+
+              require(
+                  all(existing) or not any(existing),
+                  "Conjunto de archivos incompleto"
+              )
+
+              previous_test = (
+                  state.get("ultima_prueba")
+                  if state else None
+              )
+
+              expected_previous = {
+                  "A": None,
+                  "B": "A",
+                  "C": "B",
+                  "D": "C",
+                  "E": "D",
+                  "F": "E"
+              }
+
+              require(
+                  TEST in expected_previous,
+                  "Prueba desconocida"
+              )
+
+              require(
+                  previous_test == expected_previous[TEST],
+                  "Orden de pruebas incorrecto. "
+                  "Ultima prueba: " + str(previous_test)
+              )
+
+              print("PRUEBA ANTERIOR:", previous_test)
+              print("ARCHIVOS ANTERIORES:", all(existing))
+
+              if actual is not None:
+                  validate_records(actual["parametros"])
+                  validate_history(history, actual)
+
+                  require(
+                      state["sha256_datos"] == digest(actual),
+                      "Huella de datos anteriores incorrecta"
+                  )
+
+                  require(
+                      state["sha256_historico"] ==
+                      digest(history),
+                      "Huella del historico incorrecta"
+                  )
+
+                  require(
+                      state["total_historico"] ==
+                      len(history["mediciones"]),
+                      "Recuento historico incorrecto"
+                  )
+
+                  before_actual = file_digest("actual.json")
+                  before_history = file_digest("historico.json")
+              else:
+                  before_actual = None
+                  before_history = None
+
+              old_history_count = (
+                  len(history["mediciones"])
+                  if history else 0
+              )
+
+              print(
+                  "HISTORICO ANTERIOR:",
+                  old_history_count
+              )
+
+              if TEST == "A":
+                  records = initial_records()
+                  history = document(mediciones=[])
+
+              else:
+                  records = copy.deepcopy(
+                      actual["parametros"]
+                  )
+
+              if TEST == "C":
+                  records[0]["fecha"] = "2000-01-02"
+                  records[0]["valor_original"] = "11"
+                  records[0]["valor_numerico"] = "11"
+
+              elif TEST == "D":
+                  records[0]["valor_original"] = "12"
+                  records[0]["valor_numerico"] = "12"
+
+              if TEST == "E":
+                  try:
+                      simulated_source(records, fail=True)
+
+                  except ConnectionError as error:
+                      print(
+                          "ERROR SIMULADO DETECTADO:",
+                          str(error)
+                      )
+
+                      updated_state = copy.deepcopy(state)
+
+                      updated_state.update({
+                          "estado": "error_simulado",
+                          "ultima_prueba": TEST,
+                          "ultima_consulta_utc": NOW,
+                          "cambios_detectados": False,
+                          "nuevas_mediciones": 0,
+                          "revisiones": 0,
+                          "ultimo_error": str(error)
+                      })
+
+                      updated_state["incidencias"].append({
+                          "fecha_utc": NOW,
+                          "tipo": "error_simulado",
+                          "mensaje": str(error)
+                      })
+
+                      write_json(
+                          "estado.json",
+                          updated_state
+                      )
+
+                      require(
+                          file_digest("actual.json") ==
+                          before_actual,
+                          "Datos validos modificados"
+                      )
+
+                      require(
+                          file_digest("historico.json") ==
+                          before_history,
+                          "Historico modificado"
+                      )
+
+                      require(
+                          updated_state[
+                              "ultima_consulta_correcta_utc"
+                          ] == state[
+                              "ultima_consulta_correcta_utc"
+                          ],
+                          "Fecha de exito modificada"
+                      )
+
+                      print("DATOS VALIDOS CONSERVADOS:", True)
+                      print("HISTORICO CONSERVADO:", True)
+                      print("INCIDENCIA REGISTRADA:", True)
+                      print(
+                          "TOTAL HISTORICO:",
+                          old_history_count
+                      )
+                      print("RESULTADO: CORRECTO")
+
+                  else:
+                      raise ValueError(
+                          "No se produjo el fallo esperado"
+                      )
+
+              else:
+                  records = simulated_source(records)
+
+                  validate_records(records)
+
+                  new_actual = document(
+                      parametros=records
+                  )
+
+                  changed = (
+                      actual is None or
+                      digest(actual) != digest(new_actual)
+                  )
+
+                  new_history, added, revised = (
+                      update_history(history, records)
+                  )
+
+                  total = len(new_history["mediciones"])
+
+                  expected = {
+                      "A": (3, 0, 3, True),
+                      "B": (0, 0, 3, False),
+                      "C": (1, 0, 4, True),
+                      "D": (0, 1, 5, True),
+                      "F": (0, 0, 5, False)
+                  }
+
+                  require(
+                      (added, revised, total, changed)
+                      == expected[TEST],
+                      "Resultados distintos de los esperados"
+                  )
+
+                  validate_history(
+                      new_history,
+                      new_actual
+                  )
+
+                  repeated, add_again, revise_again = (
+                      update_history(new_history, records)
+                  )
+
+                  idempotent = (
+                      repeated == new_history
+                      and add_again == 0
+                      and revise_again == 0
+                  )
+
+                  require(
+                      idempotent,
+                      "Fallo de idempotencia"
+                  )
+
+                  if TEST == "F":
+                      require(
+                          state["estado"] == "error_simulado",
+                          "No existe incidencia anterior"
+                      )
+
+                  new_state = document(
+                      estado="correcto",
+                      ultima_prueba=TEST,
+                      ultima_consulta_utc=NOW,
+                      ultima_consulta_correcta_utc=NOW,
+                      ultima_actualizacion_utc=(
+                          NOW if changed else
+                          state["ultima_actualizacion_utc"]
+                      ),
+                      sha256_datos=digest(new_actual),
+                      sha256_historico=digest(new_history),
+                      cambios_detectados=changed,
+                      nuevas_mediciones=added,
+                      revisiones=revised,
+                      total_parametros=len(records),
+                      total_historico=total,
+                      ultimo_error=None,
+                      incidencias=(
+                          copy.deepcopy(state["incidencias"])
+                          if state else []
+                      )
+                  )
+
+                  ROOT.mkdir(
+                      parents=True,
+                      exist_ok=True
+                  )
+
+                  write_json("actual.json", new_actual)
+                  write_json("historico.json", new_history)
+                  write_json("estado.json", new_state)
+
+                  require(
+                      read_json("actual.json") == new_actual,
+                      "Error de lectura de datos guardados"
+                  )
+
+                  require(
+                      read_json("historico.json") == new_history,
+                      "Error de lectura del historico"
+                  )
+
+                  require(
+                      read_json("estado.json") == new_state,
+                      "Error de lectura del estado"
+                  )
+
+                  if TEST in ("B", "F"):
+                      require(
+                          file_digest("actual.json") ==
+                          before_actual,
+                          "Datos actuales modificados"
+                      )
+
+                      require(
+                          file_digest("historico.json") ==
+                          before_history,
+                          "Historico modificado"
+                      )
+
+                  print()
+                  print("=== RESULTADOS ===")
+                  print("CAMBIOS DETECTADOS:", changed)
+                  print("NUEVAS MEDICIONES:", added)
+                  print("REVISIONES:", revised)
+                  print("TOTAL HISTORICO:", total)
+                  print("SIN DUPLICACION:", idempotent)
+                  print("SHA256 DATOS:", digest(new_actual))
+                  print(
+                      "SHA256 HISTORICO:",
+                      digest(new_history)
+                  )
+
+                  if TEST == "F":
+                      print("SERVICIO RESTABLECIDO:", True)
+                      print(
+                          "INCIDENCIAS CONSERVADAS:",
+                          len(new_state["incidencias"])
+                      )
+
+                  print("RESULTADO: CORRECTO")
+
+              print()
+              print("=== ARCHIVOS PERSISTENTES ===")
+
+              for name in FILES:
+                  path = ROOT / name
+                  print(
+                      name,
+                      ":",
+                      path.stat().st_size,
+                      "bytes"
+                  )
+                  print("SHA256:", file_digest(name))
+
+          except Exception as error:
+              print(
+                  "ERROR DE VALIDACION:",
+                  type(error).__name__,
+                  str(error)
+              )
+              raise SystemExit(1)
+
+          finally:
+              print("=== FIN DE LA PRUEBA ===")
+          PY
+
+      - name: Guardar resultados sinteticos en Git
+        env:
+          PRUEBA: ${{ inputs.prueba }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add datos-sinteticos/actual.json
+          git add datos-sinteticos/historico.json
+          git add datos-sinteticos/estado.json
+
+          if git diff --cached --quiet; then
+            echo "No existen cambios para guardar"
+            exit 1
+          fi
+
+          echo "=== ARCHIVOS MODIFICADOS ==="
+          git diff --cached --stat
+
+          git commit -m "Prueba sintetica ${PRUEBA}: persistencia"
+          git push origin HEAD:main
+
+          echo "PERSISTENCIA EN GIT: CORRECTA"
+          git log -1 --format="%H %s"
