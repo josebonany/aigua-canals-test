@@ -1,0 +1,48 @@
+{
+  "aviso": "DATOS FICTICIOS. NO REPRESENTAN LA CALIDAD REAL DEL AGUA.",
+  "datos_sinteticos": true,
+  "entorno": "experimental",
+  "eventos": [
+    {
+      "ciclo": "2000-01-04",
+      "detectado_utc": "2026-12-20T22:22:07.846949+00:00",
+      "medicion": {
+        "codigo": "TEST-001",
+        "fecha_muestra": "2000-01-01",
+        "laboratorio": "LABORATORIO_FICTICIO",
+        "parametro": "Parametro ficticio TEST-001",
+        "unidad": "UNIDAD_FICTICIA",
+        "valor": "10"
+      },
+      "tipo": "nueva_medicion"
+    },
+    {
+      "ciclo": "2000-01-04",
+      "detectado_utc": "2026-12-20T22:22:07.846949+00:00",
+      "medicion": {
+        "codigo": "TEST-002",
+        "fecha_muestra": "2000-01-01",
+        "laboratorio": "LABORATORIO_FICTICIO",
+        "parametro": "Parametro ficticio TEST-002",
+        "unidad": "UNIDAD_FICTICIA",
+        "valor": "20"
+      },
+      "tipo": "nueva_medicion"
+    },
+    {
+      "ciclo": "2000-01-04",
+      "detectado_utc": "2026-12-20T22:22:07.846949+00:00",
+      "medicion": {
+        "codigo": "TEST-003",
+        "fecha_muestra": "2000-01-01",
+        "laboratorio": "LABORATORIO_FICTICIO",
+        "parametro": "Parametro ficticio TEST-003",
+        "unidad": "UNIDAD_FICTICIA",
+        "valor": "30"
+      },
+      "tipo": "nueva_medicion"
+    }
+  ],
+  "fuente": "SIMULACION",
+  "version": 1
+}
