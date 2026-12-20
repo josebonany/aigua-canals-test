@@ -1,0 +1,386 @@
+name: Prueba de persistencia SINAC
+
+on:
+  workflow_dispatch:
+    inputs:
+      guardar:
+        description: "Guardar datos reales en el repositorio publico"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: persistencia-sinac
+  cancel-in-progress: false
+
+jobs:
+  prueba-persistencia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Recuperar repositorio
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Extraccion y persistencia
+        env:
+          GUARDAR: ${{ inputs.guardar }}
+        run: |
+          python3 - <<'PY'
+          import ast
+          import copy
+          import json
+          import hashlib
+          import os
+          import re
+          import textwrap
+          from pathlib import Path
+          from datetime import datetime, timezone
+
+          ROOT = Path("datos")
+          NOW = datetime.now(timezone.utc).isoformat()
+          SAVE = os.environ.get("GUARDAR", "").lower() == "true"
+
+          def read_json(name, default):
+              path = ROOT / name
+              if not path.exists():
+                  return default
+              return json.loads(path.read_text(encoding="utf-8"))
+
+          def encode(data):
+              return json.dumps(
+                  data,
+                  ensure_ascii=False,
+                  indent=2,
+                  sort_keys=True
+              ) + "\n"
+
+          def digest(data):
+              raw = json.dumps(
+                  data,
+                  ensure_ascii=False,
+                  sort_keys=True,
+                  separators=(",", ":")
+              ).encode("utf-8")
+              return hashlib.sha256(raw).hexdigest()
+
+          def write_json(name, data):
+              path = ROOT / name
+              content = encode(data)
+
+              if path.exists():
+                  if path.read_text(encoding="utf-8") == content:
+                      print(name, ": SIN CAMBIOS")
+                      return
+
+              temp = path.with_suffix(".tmp")
+              temp.write_text(content, encoding="utf-8")
+              temp.replace(path)
+              print(name, ": GUARDADO")
+
+          def load_extractor():
+              path = Path(
+                  ".github/workflows/prueba-extractor.yml"
+              )
+
+              source = path.read_text(encoding="utf-8")
+
+              match = re.search(
+                  r"(?m)^( +)python3 - <<'PY'\s*\n"
+                  r"(.*?)^\1PY\s*$",
+                  source,
+                  re.S | re.M
+              )
+
+              if not match:
+                  raise ValueError(
+                      "No se localiza el extractor V2"
+                  )
+
+              code = textwrap.dedent(match.group(2))
+              tree = ast.parse(code)
+
+              definitions = []
+
+              for node in tree.body:
+                  if isinstance(node, ast.Try):
+                      break
+                  definitions.append(node)
+
+              module = ast.Module(
+                  body=definitions,
+                  type_ignores=[]
+              )
+
+              namespace = {}
+
+              exec(
+                  compile(module, str(path), "exec"),
+                  namespace
+              )
+
+              if not callable(namespace.get("extract")):
+                  raise ValueError(
+                      "Funcion extract no disponible"
+                  )
+
+              return namespace["extract"]
+
+          def validate(data, errors, duplicates):
+              principal = {
+                  "001", "002", "003", "026",
+                  "045", "047", "051", "054", "065"
+              }
+
+              records = data["parametros"]
+              codes = {x["codigo"] for x in records}
+
+              checks = {
+                  "red_correcta": data["red"] == "572",
+                  "municipio_correcto":
+                      data["municipio"] == "46081",
+                  "parametros_presentes": bool(records),
+                  "principales_presentes":
+                      principal.issubset(codes),
+                  "sin_duplicados": not duplicates,
+                  "sin_errores": not errors,
+                  "recomendaciones_identificadas":
+                      bool(data["recomendaciones"]),
+                  "boletines_presentes":
+                      bool(data["boletines"]),
+                  "boletines_coherentes":
+                      len(data["boletines"]) ==
+                      len(data["identificadores_boletines"]),
+                  "json_valido":
+                      json.loads(encode(data)) == data
+              }
+
+              for name, result in checks.items():
+                  print(name, ":", result)
+
+              if not all(checks.values()):
+                  raise ValueError(
+                      "Validacion de datos fallida"
+                  )
+
+          def measurement_key(record):
+              return (
+                  record["codigo"],
+                  record["fecha"]
+              )
+
+          def update_history(history, records, timestamp):
+              result = copy.deepcopy(history)
+              latest = {}
+
+              for event in result["mediciones"]:
+                  key = measurement_key(event["medicion"])
+                  latest[key] = event["medicion"]
+
+              new_count = 0
+              revision_count = 0
+
+              for record in records:
+                  if record["estado"] != "disponible":
+                      continue
+
+                  key = measurement_key(record)
+                  previous = latest.get(key)
+
+                  if previous == record:
+                      continue
+
+                  if previous is None:
+                      kind = "nueva_medicion"
+                      new_count += 1
+                  else:
+                      kind = "revision_observada"
+                      revision_count += 1
+
+                  result["mediciones"].append({
+                      "tipo": kind,
+                      "detectado_utc": timestamp,
+                      "medicion": copy.deepcopy(record)
+                  })
+
+                  latest[key] = copy.deepcopy(record)
+
+              return result, new_count, revision_count
+
+          print("=== INICIO PRUEBA DE PERSISTENCIA ===")
+          print("UTC:", NOW)
+          print("GUARDAR:", SAVE)
+
+          actual = read_json("actual.json", None)
+
+          history = read_json(
+              "historico.json",
+              {
+                  "version": 1,
+                  "fuente": "SINAC",
+                  "municipio": "46081",
+                  "red": "572",
+                  "mediciones": []
+              }
+          )
+
+          state = read_json("estado.json", {})
+
+          existing = [
+              (ROOT / name).exists()
+              for name in (
+                  "actual.json",
+                  "historico.json",
+                  "estado.json"
+              )
+          ]
+
+          if any(existing) and not all(existing):
+              raise ValueError(
+                  "Conjunto de archivos persistentes incompleto"
+              )
+
+          print("DATOS ANTERIORES:", actual is not None)
+          print("HISTORICO ANTERIOR:",
+                len(history["mediciones"]))
+
+          try:
+              extract = load_extractor()
+
+              data, errors, duplicates = extract()
+
+              validate(data, errors, duplicates)
+
+              current_hash = digest(data)
+
+              changed = (
+                  actual is None or
+                  digest(actual) != current_hash
+              )
+
+              updated_history, added, revised = update_history(
+                  history,
+                  data["parametros"],
+                  NOW
+              )
+
+              updated_state = {
+                  "fuente": "SINAC",
+                  "fuente_url": (
+                      "https://sinac.sanidad.gob.es/"
+                      "CiudadanoWeb/ciudadano/"
+                      "informacionAbastecimientoActionDetalleRed.do"
+                      "?codComunidad=10&codProvincia=46"
+                      "&codMunicipio=46081&idRed=572&method=Buscar"
+                  ),
+                  "municipio": "46081",
+                  "red": "572",
+                  "estado": "correcto",
+                  "ultima_consulta_utc": NOW,
+                  "ultima_consulta_correcta_utc": NOW,
+                  "ultima_actualizacion_utc": (
+                      NOW if changed else
+                      state.get("ultima_actualizacion_utc")
+                  ),
+                  "sha256_datos": current_hash,
+                  "cambios_detectados": changed,
+                  "nuevas_mediciones": added,
+                  "revisiones": revised,
+                  "total_parametros":
+                      len(data["parametros"]),
+                  "total_historico":
+                      len(updated_history["mediciones"])
+              }
+
+              print()
+              print("=== RESULTADOS ===")
+              print("SHA256:", current_hash)
+              print("CAMBIOS DETECTADOS:", changed)
+              print("NUEVAS MEDICIONES:", added)
+              print("REVISIONES:", revised)
+              print("TOTAL HISTORICO:",
+                    len(updated_history["mediciones"]))
+
+              print()
+              print("=== PRUEBA DE IDEMPOTENCIA ===")
+
+              repeated, new_again, revised_again = (
+                  update_history(
+                      updated_history,
+                      data["parametros"],
+                      NOW
+                  )
+              )
+
+              identical = (
+                  repeated == updated_history
+                  and new_again == 0
+                  and revised_again == 0
+              )
+
+              print("SIN DUPLICACION:", identical)
+
+              if not identical:
+                  raise ValueError(
+                      "Fallo de idempotencia"
+                  )
+
+              print()
+              print("=== TAMANO DE ARCHIVOS ===")
+
+              for name, content in (
+                  ("actual.json", data),
+                  ("historico.json", updated_history),
+                  ("estado.json", updated_state)
+              ):
+                  size = len(encode(content).encode("utf-8"))
+                  print(name, ":", size, "bytes")
+
+          except Exception as error:
+              print(
+                  "ERROR CONTROLADO:",
+                  type(error).__name__,
+                  str(error)
+              )
+              print("DATOS ANTERIORES CONSERVADOS")
+              raise SystemExit(1)
+
+          if SAVE:
+              ROOT.mkdir(parents=True, exist_ok=True)
+
+              write_json("actual.json", data)
+              write_json("historico.json", updated_history)
+              write_json("estado.json", updated_state)
+
+              print("ARCHIVOS GENERADOS CORRECTAMENTE")
+          else:
+              print("MODO SIMULACION: SIN ESCRITURA")
+
+          print("RESULTADO: CORRECTO")
+          print("=== FIN PRUEBA DE PERSISTENCIA ===")
+          PY
+
+      - name: Guardar archivos en Git
+        if: ${{ inputs.guardar }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add datos/actual.json
+          git add datos/historico.json
+          git add datos/estado.json
+
+          if git diff --cached --quiet; then
+            echo "No existen cambios para guardar"
+          else
+            git commit -m "Actualizar datos experimentales SINAC"
+            git push origin HEAD:main
+          fi
