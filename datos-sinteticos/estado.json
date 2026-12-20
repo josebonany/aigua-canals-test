@@ -1,21 +1,27 @@
 {
   "aviso": "DATOS FICTICIOS. NO REPRESENTAN LA CALIDAD REAL DEL AGUA.",
-  "cambios_detectados": true,
+  "cambios_detectados": false,
   "datos_sinteticos": true,
   "entorno": "experimental",
-  "estado": "correcto",
+  "estado": "error_simulado",
   "fuente": "SIMULACION",
-  "incidencias": [],
+  "incidencias": [
+    {
+      "fecha_utc": "2026-12-20T20:22:10.400896+00:00",
+      "mensaje": "Fallo de conexion simulado",
+      "tipo": "error_simulado"
+    }
+  ],
   "nuevas_mediciones": 0,
-  "revisiones": 1,
+  "revisiones": 0,
   "sha256_datos": "bc40ce1ffb33faaef66fef9b5977d5260a1f7889a901f10f7a1225257cdf8583",
   "sha256_historico": "9f9ae4292a31d773c85cfe42d7668856d56f854c3552ac067ef02559bad5a304",
   "total_historico": 5,
   "total_parametros": 3,
   "ultima_actualizacion_utc": "2026-12-20T20:18:59.341771+00:00",
   "ultima_consulta_correcta_utc": "2026-12-20T20:18:59.341771+00:00",
-  "ultima_consulta_utc": "2026-12-20T20:18:59.341771+00:00",
-  "ultima_prueba": "D",
-  "ultimo_error": null,
+  "ultima_consulta_utc": "2026-12-20T20:22:10.400896+00:00",
+  "ultima_prueba": "E",
+  "ultimo_error": "Fallo de conexion simulado",
   "version": 1
 }
