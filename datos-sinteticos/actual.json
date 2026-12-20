@@ -8,12 +8,12 @@
       "codigo": "TEST-001",
       "datos_sinteticos": true,
       "estado": "disponible",
-      "fecha": "2000-01-01",
+      "fecha": "2000-01-02",
       "laboratorio": "LABORATORIO FICTICIO",
       "parametro": "Parametro ficticio A",
       "unidad": "unidad ficticia",
-      "valor_numerico": "10",
-      "valor_original": "10"
+      "valor_numerico": "11",
+      "valor_original": "11"
     },
     {
       "codigo": "TEST-002",
