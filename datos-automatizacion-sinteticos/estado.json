@@ -1,6 +1,6 @@
 {
   "aviso": "DATOS FICTICIOS. NO REPRESENTAN LA CALIDAD REAL DEL AGUA.",
-  "ciclos_confirmados": 1,
+  "ciclos_confirmados": 2,
   "consultas_reales_sinac": 0,
   "datos_sinteticos": true,
   "entorno": "experimental",
@@ -8,10 +8,10 @@
   "experimento_completado": false,
   "fuente": "SIMULACION",
   "limite_experimental": 3,
-  "sha256_actual": "1f80ccf1f91a14814afd0a30eed22e7f0d9a77ab4029c1f04f5ff8a48dc6d71c",
-  "sha256_historico": "c05d6d082d80a9cd198b1457bd76b2172263a9a1104f3a9bdf0f2bf5cdca022d",
-  "ultima_creacion_utc": "2026-12-21T02:21:31+00:00",
-  "ultima_ejecucion_utc": "2026-12-21T02:21:39.321961+00:00",
-  "ultimo_run_id": 50713706865,
+  "sha256_actual": "863bc175f6ca34e56e17b4640f24d765d17df167c5657b749287aa60f31cc942",
+  "sha256_historico": "1217de49e4f19985cd9f423622d983042de107bf175ecdf22f1c4f99929266d8",
+  "ultima_creacion_utc": "2026-12-21T09:18:51+00:00",
+  "ultima_ejecucion_utc": "2026-12-21T09:19:01.026629+00:00",
+  "ultimo_run_id": 50768452541,
   "version": 1
 }
