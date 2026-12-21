@@ -1,18 +1,18 @@
 {
   "aviso": "DATOS FICTICIOS. NO REPRESENTAN LA CALIDAD REAL DEL AGUA.",
   "ciclo": {
-    "creado_utc": "2026-12-21T09:18:51+00:00",
-    "ejecutado_utc": "2026-12-21T09:19:01.026629+00:00",
+    "creado_utc": "2026-12-21T19:14:42+00:00",
+    "ejecutado_utc": "2026-12-21T19:14:50.349551+00:00",
     "evento": "schedule",
     "intento": 1,
     "medicion": {
       "codigo": "TEST-AUTO-001",
       "parametro": "Parametro ficticio",
       "unidad": "UNIDAD FICTICIA",
-      "valor": 12
+      "valor": 13
     },
-    "numero": 2,
-    "run_id": 50768452541
+    "numero": 3,
+    "run_id": 50878162471
   },
   "datos_sinteticos": true,
   "entorno": "experimental",
