@@ -1,0 +1,17 @@
+{
+  "aviso": "DATOS FICTICIOS. NO REPRESENTAN LA CALIDAD REAL DEL AGUA.",
+  "ciclos_confirmados": 1,
+  "consultas_reales_sinac": 0,
+  "datos_sinteticos": true,
+  "entorno": "experimental",
+  "estado": "correcto",
+  "experimento_completado": false,
+  "fuente": "SIMULACION",
+  "limite_experimental": 3,
+  "sha256_actual": "1f80ccf1f91a14814afd0a30eed22e7f0d9a77ab4029c1f04f5ff8a48dc6d71c",
+  "sha256_historico": "c05d6d082d80a9cd198b1457bd76b2172263a9a1104f3a9bdf0f2bf5cdca022d",
+  "ultima_creacion_utc": "2026-12-21T02:21:31+00:00",
+  "ultima_ejecucion_utc": "2026-12-21T02:21:39.321961+00:00",
+  "ultimo_run_id": 50713706865,
+  "version": 1
+}
